@@ -1,0 +1,13 @@
+Time	Obj	SolverTime	AbsGap	RelGap	NumAssigned	Status
+70000	56960	78.6756	N/A	0.358251	1000	Suboptimal
+70100	inf	105.658	N/A	inf	0	Suboptimal
+70200	3.0068e+07	61.3815	N/A	0.998308	1000	Suboptimal
+70300	inf	65.9191	N/A	inf	0	Suboptimal
+70400	1.00742e+07	62.5792	N/A	0.994166	1000	Suboptimal
+70500	151598	67.3912	N/A	0.996128	1000	Suboptimal
+70600	inf	83.5113	N/A	inf	0	Suboptimal
+70700	1.00852e+07	60.987	N/A	0.993381	1000	Suboptimal
+70800	inf	68.3784	N/A	inf	0	Suboptimal
+70900	2.00851e+07	61.5653	N/A	0.996646	1000	Suboptimal
+71000	inf	141.111	N/A	inf	0	Suboptimal
+71100	121139	61.5604	N/A	0.99267	1000	Suboptimal

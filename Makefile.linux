@@ -1,0 +1,83 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# Makefile.linux — Native Linux build with GCC + HiGHS
+#
+# Usage:
+#   make -f Makefile.linux -j$(nproc)          # Build with all cores
+#   make -f Makefile.linux clean               # Clean build artifacts
+#
+# Prerequisites:
+#   sudo apt install g++ libboost-dev pkg-config cmake
+#   # Install HiGHS (see SETUP_GUIDE.md for details)
+# ═══════════════════════════════════════════════════════════════════════════
+
+CXX      := g++
+CXXFLAGS := -std=c++17 -O2 -Wall -DUSE_HIGHS=1
+DEPFLAGS  = -MT $@ -MMD -MP -MF $(DEPDIR)/$*.d
+
+# ─── HiGHS via pkg-config ─────────────────────────────────────────────
+HIGHS_CFLAGS  := $(shell pkg-config --cflags highs 2>/dev/null)
+HIGHS_LDFLAGS := $(shell pkg-config --libs   highs 2>/dev/null)
+
+# Fallback if pkg-config doesn't find HiGHS (manual install to /usr/local)
+ifeq ($(HIGHS_LDFLAGS),)
+    HIGHS_CFLAGS  := -I/usr/local/include/highs
+    HIGHS_LDFLAGS := -L/usr/local/lib -lhighs
+    $(warning pkg-config did not find HiGHS, using fallback: /usr/local)
+endif
+
+# ─── Boost (header-only, no linking needed) ────────────────────────────
+BOOST_CFLAGS := $(shell pkg-config --cflags boost 2>/dev/null)
+
+# ─── Include paths ─────────────────────────────────────────────────────
+INCLUDE := -Iheaders -Ithreadpool $(HIGHS_CFLAGS) $(BOOST_CFLAGS)
+
+# ─── Linker flags ─────────────────────────────────────────────────────
+LDFLAGS := $(HIGHS_LDFLAGS) -lpthread
+
+# ─── Source and object files ───────────────────────────────────────────
+SRC      := $(wildcard src/*.cpp) $(wildcard src/algorithms/*.cpp)
+OBJ      := $(SRC:%.cpp=build/%.o)
+DEPDIR   := .deps
+DEPFILES := $(SRC:%.cpp=$(DEPDIR)/%.d)
+
+TARGET   := build/prog
+
+# ─── Default target ───────────────────────────────────────────────────
+all: $(TARGET)
+
+$(TARGET): $(OBJ)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
+	@echo ""
+	@echo "✓ Build successful: $(TARGET)"
+	@echo "  Run: ./build/prog 4 PIPELINE_MODE SEMI_CENTRALIZED VEHICLE_LIMIT 200 ..."
+
+# ─── Compile source files ─────────────────────────────────────────────
+build/%.o: %.cpp $(DEPDIR)/%.d | $(DEPDIR)
+	@mkdir -p $(@D)
+	@mkdir -p $(dir $(DEPDIR)/$*.d)
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDE) -c $< -o $@
+
+# ─── Dependencies ─────────────────────────────────────────────────────
+$(DEPDIR):
+	@mkdir -p $@
+
+$(DEPFILES):
+
+-include $(wildcard $(DEPFILES))
+
+# ─── Housekeeping ─────────────────────────────────────────────────────
+.PHONY: all clean check
+
+clean:
+	rm -rf build/ $(DEPDIR)/
+	@echo "✓ Cleaned build artifacts"
+
+check:
+	@echo "Checking dependencies..."
+	@which g++        >/dev/null 2>&1 && echo "  ✓ g++ found"        || echo "  ✗ g++ NOT found (apt install g++)"
+	@which pkg-config >/dev/null 2>&1 && echo "  ✓ pkg-config found" || echo "  ✗ pkg-config NOT found (apt install pkg-config)"
+	@pkg-config --exists highs 2>/dev/null && echo "  ✓ HiGHS found ($(shell pkg-config --modversion highs))" || echo "  ✗ HiGHS NOT found (see SETUP_GUIDE.md)"
+	@echo "#include <boost/version.hpp>" | g++ -x c++ -fsyntax-only - 2>/dev/null && echo "  ✓ Boost found" || echo "  ✗ Boost NOT found (apt install libboost-dev)"
+	@test -f data/map/times.csv && echo "  ✓ Data files present" || echo "  ✗ data/map/times.csv NOT found"
+	@echo "Done."

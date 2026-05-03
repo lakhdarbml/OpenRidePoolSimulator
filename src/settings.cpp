@@ -25,7 +25,8 @@
 #include "formatting.hpp" 
 #include "settings.hpp"
 
-#include <boost/algorithm/string.hpp>
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -56,6 +57,17 @@ int RTV_TIMELIMIT = 0;
 string TIMEFILE = "times.csv";
 string VEHICLE_DATA_FILE = "vehicles.csv";
 int VEHICLE_LIMIT = 1000; // 0;
+PipelineMode PIPELINE_MODE = CENTRALIZED;  // Default: use original Alonso-Mora centralized
+
+// Semi-centralized / Decomposed mode settings
+double SF_THRESHOLD = 150.0;
+int CLUSTER_MAX = 20;
+int CLUSTER_TARGET = 15;
+double EPOCH_MIN = 10.0;
+double EPOCH_MAX = 120.0;
+double EMA_ALPHA = 0.5;
+double TEMPORAL_WINDOW = 600.0;
+bool USE_CLUSTER_REBALANCE = true;  // Default: use cluster-aware rebalancing for semi-centralized modes
 
 map<string,Algorithm> algorithm_index {
     {"ILP_FULL", ILP_FULL}};
@@ -135,7 +147,9 @@ void initialize(int argc, char** argv)
                 throw runtime_error("Could not find Assignment Objective in index in settings.cpp: " + value);
         else if (key == "LAST_MINUTE_SERVICE")
         {
-            string s = boost::algorithm::to_lower_copy(value);
+            string s = value;
+            transform(s.begin(), s.end(), s.begin(),
+                      [](unsigned char c) { return tolower(c); });
             if (s == "true")
                 LAST_MINUTE_SERVICE = true;
             else if (s == "false")
@@ -154,6 +168,48 @@ void initialize(int argc, char** argv)
             DWELL_PICKUP = stoi(value);
         else if (key == "DWELL_ALIGHT")
             DWELL_ALIGHT = stoi(value);
+        else if (key == "PIPELINE_MODE")
+        {
+            if (value == "CENTRALIZED")
+                PIPELINE_MODE = CENTRALIZED;
+            else if (value == "SEMI_CENTRALIZED")
+                PIPELINE_MODE = SEMI_CENTRALIZED;
+            else if (value == "SEMI_CENTRALIZED_CTA")
+                PIPELINE_MODE = SEMI_CENTRALIZED_CTA;
+            else if (value == "GEO_GRID")
+                PIPELINE_MODE = GEO_GRID;
+            else if (value == "GREEDY")
+                PIPELINE_MODE = GREEDY;
+            else if (value == "ABLATION_NO_ADAPTIVE")
+                PIPELINE_MODE = ABLATION_NO_ADAPTIVE;
+            else if (value == "ABLATION_NO_PHASE3")
+                PIPELINE_MODE = ABLATION_NO_PHASE3;
+            else if (value == "ABLATION_KMEANS")
+                PIPELINE_MODE = ABLATION_KMEANS;
+            else
+                throw runtime_error("Unknown PIPELINE_MODE: " + value);
+        }
+        else if (key == "SF_THRESHOLD")
+            SF_THRESHOLD = stod(value);
+        else if (key == "CLUSTER_MAX")
+            CLUSTER_MAX = stoi(value);
+        else if (key == "CLUSTER_TARGET")
+            CLUSTER_TARGET = stoi(value);
+        else if (key == "EPOCH_MIN")
+            EPOCH_MIN = stod(value);
+        else if (key == "EPOCH_MAX")
+            EPOCH_MAX = stod(value);
+        else if (key == "EMA_ALPHA")
+            EMA_ALPHA = stod(value);
+        else if (key == "TEMPORAL_WINDOW")
+            TEMPORAL_WINDOW = stod(value);
+        else if (key == "USE_CLUSTER_REBALANCE")
+        {
+            string s = value;
+            transform(s.begin(), s.end(), s.begin(),
+                      [](unsigned char c) { return tolower(c); });
+            USE_CLUSTER_REBALANCE = (s == "true" || s == "1");
+        }
         else
             throw runtime_error("Argument not recognized: " + key);
     }

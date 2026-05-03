@@ -22,7 +22,11 @@
  * THE SOFTWARE.
  */
 
+#include "baselines.hpp"
 #include "buffer.hpp"
+#include "cluster.hpp"
+#include "conflict_resolution.hpp"
+#include "cta.hpp"
 #include "csvreader.hpp"
 #include "formatting.hpp"
 #include "generator.hpp"
@@ -31,6 +35,7 @@
 #include "request.hpp"
 #include "routeplanner.hpp"
 #include "settings.hpp"
+#include "shareability.hpp"
 #include "simulator.hpp"
 #include "threads.hpp"
 #include "trip.hpp"
@@ -145,6 +150,15 @@ int main(int argc, char *argv[])
         ofstream ilpfile(RESULTS_DIRECTORY + "/ilp.csv", std::ios_base::app);
         ilpfile << "Time\tObj\tSolverTime\tAbsGap\tRelGap\tNumAssigned\tStatus" << endl;
     }
+    { // Add header to epoch_metrics.csv
+        ofstream epoch_hdr(RESULTS_DIRECTORY + "/epoch_metrics.csv");
+        epoch_hdr << "time\tmode\tclusters\tphase1_s\tphase2_s\tphase2_parallel_s"
+                  << "\tphase3_s\tp2_assignments\tgc_recovered\tboundary_identified\ttotal_assignments" << endl;
+    }
+    { // Add header to cluster_times.csv (per-cluster Phase 2 timing)
+        ofstream ct_hdr(RESULTS_DIRECTORY + "/cluster_times.csv");
+        ct_hdr << "epoch_time\tcluster_id\tnum_requests\tnum_vehicles\tmethod\tsolve_time_s" << endl;
+    }
 
     info("Done with all set up!", Purple);
     info("Starting iterations!", Cyan);
@@ -173,35 +187,296 @@ int main(int argc, char *argv[])
         clock_start = clock_stop;
         info(to_string(duration) + " Buffer update completed", Green);
 
-        // Select which trips to assign.
-        info("Starting trip assignment problem", Yellow);
-        map<Vehicle*, Trip> assigned_trips = generator::trip_assignment(active_vehicles,
-                active_requests, time, network, threads);
-
-        // Filter null trips so we don't confuse the rebalancing system.
-        set<Vehicle*> blank_trips;
-        for (auto & v : vehicles)
-            if (assigned_trips.count(&v) && v.passengers.size() == 0 && assigned_trips[&v].requests.size() == 0)
-                blank_trips.insert(&v);
-        for (auto v : blank_trips)
-            assigned_trips.erase(v);
-        
+        // ═══════════════════════════════════════════════════════════════
+        // TRIP ASSIGNMENT: Choose between centralized and semi-centralized
+        // ═══════════════════════════════════════════════════════════════
+        map<Vehicle*, Trip> assigned_trips;
         vector<Request *> assigned_requests;
-        for (auto &t : assigned_trips)
-            for (auto r : t.second.requests)
-                assigned_requests.push_back(r);
+        vector<Cluster> clusters;  // populated by decomposed modes, empty for centralized/greedy
 
-        clock_stop = std::chrono::high_resolution_clock::now();
-        double duration_ilp = 0.000001 * duration_cast<microseconds>(clock_stop - clock_start).count();
-        clock_start = clock_stop;
-        info(to_string(duration_ilp) + " Assignments have been made.", Green);
-        cout << assigned_trips.size() << endl;
+        if (PIPELINE_MODE == CENTRALIZED)
+        {
+            // ─── Original Alonso-Mora centralized pipeline (Baseline B1) ───
+            info("Starting trip assignment problem [CENTRALIZED]", Yellow);
+            assigned_trips = generator::trip_assignment(active_vehicles,
+                    active_requests, time, network, threads);
+
+            // Filter null trips
+            set<Vehicle*> blank_trips;
+            for (auto & v : vehicles)
+                if (assigned_trips.count(&v) && v.passengers.size() == 0 && assigned_trips[&v].requests.size() == 0)
+                    blank_trips.insert(&v);
+            for (auto v : blank_trips)
+                assigned_trips.erase(v);
+
+            for (auto &t : assigned_trips)
+                for (auto r : t.second.requests)
+                    assigned_requests.push_back(r);
+        }
+        else if (PIPELINE_MODE == GREEDY)
+        {
+            // ─── B3: Greedy nearest-vehicle insertion (no pooling) ───
+            info("Starting trip assignment [GREEDY B3]", Yellow);
+            assigned_trips = baselines::greedy_insertion(
+                active_vehicles, active_requests, network, time);
+
+            for (auto &t : assigned_trips)
+                for (auto r : t.second.requests)
+                    assigned_requests.push_back(r);
+        }
+        else  // SEMI_CENTRALIZED, GEO_GRID, ABLATION_* modes
+        {
+            // ─── Phase 1: Decomposition (varies by mode) ─────────────
+            string mode_name;
+            switch (PIPELINE_MODE) {
+                case GEO_GRID:             mode_name = "GEO_GRID (B2)"; break;
+                case ABLATION_KMEANS:      mode_name = "KMEANS (A3)"; break;
+                case ABLATION_NO_ADAPTIVE: mode_name = "NO_ADAPTIVE (A1)"; break;
+                case ABLATION_NO_PHASE3:   mode_name = "NO_PHASE3 (A2)"; break;
+                case SEMI_CENTRALIZED_CTA: mode_name = "SEMI_CENTRALIZED+CTA"; break;
+                default:                   mode_name = "SEMI_CENTRALIZED"; break;
+            }
+            info("Starting 3-Phase pipeline [" + mode_name + "]", Yellow);
+            auto phase1_start = std::chrono::high_resolution_clock::now();
+
+            Phase1Config p1config;
+            p1config.sf_threshold    = SF_THRESHOLD;
+            p1config.cluster_max     = CLUSTER_MAX;
+            p1config.cluster_target  = CLUSTER_TARGET;
+            p1config.epoch_min       = EPOCH_MIN;
+            p1config.epoch_max       = EPOCH_MAX;
+            p1config.ema_alpha       = EMA_ALPHA;
+            p1config.temporal_window  = TEMPORAL_WINDOW;
+
+            // A1 ablation: disable adaptive epoch (use fixed INTERVAL)
+            if (PIPELINE_MODE == ABLATION_NO_ADAPTIVE)
+            {
+                p1config.epoch_min = INTERVAL;
+                p1config.epoch_max = INTERVAL;
+            }
+
+            if (PIPELINE_MODE == GEO_GRID)
+                clusters = baselines::geographic_grid(
+                    active_requests, active_vehicles, network, p1config);
+            else if (PIPELINE_MODE == ABLATION_KMEANS)
+                clusters = baselines::kmeans_clustering(
+                    active_requests, active_vehicles, network, p1config);
+            else  // SEMI_CENTRALIZED, SEMI_CENTRALIZED_CTA, ABLATION_NO_ADAPTIVE, ABLATION_NO_PHASE3
+                clusters = shareability::decompose(
+                    active_requests, active_vehicles, network, p1config, MAX_DETOUR);
+
+            auto phase1_end = std::chrono::high_resolution_clock::now();
+            double phase1_time = 0.000001 * duration_cast<microseconds>(
+                phase1_end - phase1_start).count();
+            info("Phase 1 completed in " + to_string(phase1_time) + "s — "
+                 + to_string(clusters.size()) + " clusters", Green);
+
+            // ─── Phase 2: Per-cluster matching ─────────────────────────
+            string phase2_method = (PIPELINE_MODE == SEMI_CENTRALIZED_CTA) ? "CTA" : "ILP";
+            info("Phase 2: Per-cluster matching [" + phase2_method + "]", Yellow);
+            auto phase2_start = std::chrono::high_resolution_clock::now();
+
+            map<Vehicle*, Trip> cluster_assignments;
+            double max_cluster_time = 0;  // For theoretical parallel time
+
+            if (PIPELINE_MODE == SEMI_CENTRALIZED_CTA)
+            {
+                // CTA-based Phase 2: use Carpooling Tree Algorithm
+                for (size_t ci = 0; ci < clusters.size(); ci++)
+                {
+                    auto& cluster = clusters[ci];
+                    if (cluster.requests.empty() || cluster.vehicles.empty())
+                        continue;
+
+                    auto c_start = std::chrono::high_resolution_clock::now();
+
+                    auto local_assignments = cta::cta_assignment(
+                        cluster, network, time, MAX_WAITING, MAX_DETOUR, 4);
+
+                    auto c_end = std::chrono::high_resolution_clock::now();
+                    double c_time = 0.000001 * duration_cast<microseconds>(c_end - c_start).count();
+                    if (c_time > max_cluster_time) max_cluster_time = c_time;
+
+                    // Log per-cluster timing
+                    {
+                        ofstream ct_log(RESULTS_DIRECTORY + "/cluster_times.csv", ios_base::app);
+                        ct_log << encode_time(time) << "\t" << ci << "\t"
+                               << cluster.requests.size() << "\t" << cluster.vehicles.size()
+                               << "\tCTA\t" << c_time << endl;
+                    }
+
+                    cluster_assignments.insert(local_assignments.begin(), local_assignments.end());
+                }
+            }
+            else
+            {
+                // Standard ILP-based Phase 2 (Alonso-Mora per cluster)
+                for (size_t ci = 0; ci < clusters.size(); ci++)
+                {
+                    auto& cluster = clusters[ci];
+                    if (cluster.requests.empty() || cluster.vehicles.empty())
+                        continue;
+
+                    // Fix for decomposed modes: if a request is marked 'assigned'
+                    // but its serving vehicle is NOT in this cluster (due to Louvain
+                    // re-clustering), temporarily clear the flag so the ILP treats
+                    // it as a new request rather than crashing.
+                    // SAFETY: Only clear for not-yet-boarded requests. In-transit
+                    // passengers (boarding_time > 0) must never be orphaned.
+                    set<Vehicle*> cluster_vehicle_set(cluster.vehicles.begin(), cluster.vehicles.end());
+                    vector<Request*> orphaned;
+                    for (auto* r : cluster.requests)
+                    {
+                        if (r->assigned)
+                        {
+                            bool vehicle_in_cluster = false;
+                            for (auto* v : cluster.vehicles)
+                                for (auto* pr : v->pending_requests)
+                                    if (pr == r) { vehicle_in_cluster = true; break; }
+                            if (!vehicle_in_cluster)
+                            {
+                                // Only orphan if request has NOT been boarded yet
+                                if (r->boarding_time == 0)
+                                {
+                                    r->assigned = false;
+                                    orphaned.push_back(r);
+                                }
+                                // If already boarded (in-transit), leave assigned=true.
+                                // The ILP will skip it or the safety check will handle it.
+                            }
+                        }
+                    }
+
+                    auto c_start = std::chrono::high_resolution_clock::now();
+
+                    auto local_assignments = generator::trip_assignment(
+                        cluster.vehicles, cluster.requests, time, network, threads);
+
+                    // Restore orphaned flags (other clusters may still need them)
+                    for (auto* r : orphaned)
+                        r->assigned = true;
+
+                    auto c_end = std::chrono::high_resolution_clock::now();
+                    double c_time = 0.000001 * duration_cast<microseconds>(c_end - c_start).count();
+                    if (c_time > max_cluster_time) max_cluster_time = c_time;
+
+                    // Log per-cluster timing
+                    {
+                        ofstream ct_log(RESULTS_DIRECTORY + "/cluster_times.csv", ios_base::app);
+                        ct_log << encode_time(time) << "\t" << ci << "\t"
+                               << cluster.requests.size() << "\t" << cluster.vehicles.size()
+                               << "\tILP\t" << c_time << endl;
+                    }
+
+                    for (auto it = local_assignments.begin(); it != local_assignments.end(); )
+                    {
+                        if (it->second.requests.empty() && !it->first->pending_requests.empty())
+                            it = local_assignments.erase(it);
+                        else
+                            ++it;
+                    }
+
+                    cluster_assignments.insert(local_assignments.begin(), local_assignments.end());
+                }
+            }
+
+            auto phase2_end = std::chrono::high_resolution_clock::now();
+            double phase2_time = 0.000001 * duration_cast<microseconds>(
+                phase2_end - phase2_start).count();
+            // Theoretical parallel time = max(cluster_times) + overhead
+            double phase2_parallel = max_cluster_time;
+            info("Phase 2 completed in " + to_string(phase2_time) + "s (parallel: "
+                 + to_string(phase2_parallel) + "s) — "
+                 + to_string(cluster_assignments.size()) + " assignments", Green);
+
+            // ─── Phase 3: Conflict Resolution (skip for A2 ablation) ──
+            double phase3_time = 0;
+            int gc_recovered = 0;
+            int boundary_count = 0;
+
+            if (PIPELINE_MODE != ABLATION_NO_PHASE3)
+            {
+                info("Phase 3: Conflict resolution", Yellow);
+                auto phase3_start = std::chrono::high_resolution_clock::now();
+
+                auto boundary_requests = conflict_resolution::identify_boundary_requests(
+                    clusters, cluster_assignments, time, MAX_WAITING);
+                boundary_count = boundary_requests.size();
+
+                vector<Vehicle*> idle_vehicles;
+                for (auto* v : active_vehicles)
+                    if (!cluster_assignments.count(v) && v->passengers.empty() && v->pending_requests.empty())
+                        idle_vehicles.push_back(v);
+
+                auto gc_assignments = conflict_resolution::gc_resolve(
+                    boundary_requests, idle_vehicles, network, time);
+                gc_recovered = gc_assignments.size();
+
+                assigned_trips = conflict_resolution::merge_assignments(
+                    cluster_assignments, gc_assignments);
+
+                conflict_resolution::update_demand_forecast(clusters, EMA_ALPHA);
+
+                auto phase3_end = std::chrono::high_resolution_clock::now();
+                phase3_time = 0.000001 * duration_cast<microseconds>(
+                    phase3_end - phase3_start).count();
+                info("Phase 3 completed in " + to_string(phase3_time) + "s — "
+                     + to_string(gc_recovered) + " recovered", Green);
+            }
+            else
+            {
+                info("Phase 3: SKIPPED (A2 ablation)", Yellow);
+                assigned_trips = cluster_assignments;
+            }
+
+            // Filter null trips
+            set<Vehicle*> blank_trips;
+            for (auto & v : vehicles)
+                if (assigned_trips.count(&v) && v.passengers.size() == 0 && assigned_trips[&v].requests.size() == 0)
+                    blank_trips.insert(&v);
+            for (auto v : blank_trips)
+                assigned_trips.erase(v);
+
+            for (auto &t : assigned_trips)
+                for (auto r : t.second.requests)
+                    assigned_requests.push_back(r);
+
+            // Log per-epoch metrics
+            {
+                ofstream epoch_log(RESULTS_DIRECTORY + "/epoch_metrics.csv", ios_base::app);
+                epoch_log << encode_time(time) << "\t"
+                          << mode_name << "\t"
+                          << clusters.size() << "\t"
+                          << phase1_time << "\t"
+                          << phase2_time << "\t"
+                          << phase2_parallel << "\t"
+                          << phase3_time << "\t"
+                          << cluster_assignments.size() << "\t"
+                          << gc_recovered << "\t"
+                          << boundary_count << "\t"
+                          << assigned_trips.size() << endl;
+            }
+        }
 
         // Rebalance unassigned vehicles.
         info("Computing vehicle rebalancing", Yellow);
-        map<Vehicle*,Request> dummy_request_store;  // A problem with variable scoping.
-        map<Vehicle*,Trip> rebalancing_trips = rebalance::make_rebalance(
-                assigned_trips, active_vehicles, active_requests, dummy_request_store, network);
+        map<Vehicle*,Request> dummy_request_store;
+        map<Vehicle*,Trip> rebalancing_trips;
+
+        // Use cluster-aware rebalancing for decomposed modes
+        bool is_decomposed = (PIPELINE_MODE != CENTRALIZED && PIPELINE_MODE != GREEDY);
+        if (is_decomposed && USE_CLUSTER_REBALANCE && !clusters.empty())
+        {
+            rebalancing_trips = rebalance::make_cluster_rebalance(
+                assigned_trips, active_vehicles, active_requests,
+                dummy_request_store, network, clusters);
+        }
+        else
+        {
+            rebalancing_trips = rebalance::make_rebalance(
+                assigned_trips, active_vehicles, active_requests,
+                dummy_request_store, network);
+        }
         assigned_trips.insert(rebalancing_trips.begin(), rebalancing_trips.end());
         {
             ofstream rb(RESULTS_DIRECTORY + "/rebalance.log", ios_base::app);
@@ -253,7 +528,7 @@ int main(int argc, char *argv[])
             results_file << "SYSTEM TIME: " << current_time() << endl;  // Automatically adds its own newline.
             results_file << "\tIteration Assignment Time\t" << duration_assignment_process << endl;
             results_file << "\tMaximum Assignment Time\t" << max_assignment_time << endl;
-            results_file << "\tILP Assignment Time\t" << duration_ilp << endl;
+            results_file << "\tILP Assignment Time\t" << duration_assignment_process << endl;
             results_file << "\tRebalance Time\t" << duration_rebalancing << endl;
             results_file << "\tActive vehicles\t" << active_vehicles.size() << endl;
             results_file << "\tPending requests\t" << active_requests.size() << endl;
@@ -378,6 +653,33 @@ int main(int argc, char *argv[])
         results_file << "\tTotal En Route\t" << total_enroute << endl;
         results_file << "\tTotal Rebalancing\t" << total_rebalancing << endl;
         results_file << "\tTotal Inuse\t" << total_inuse << endl;
+
+        // Vehicle Miles Traveled (VMT) — measured in vehicle-seconds of travel time
+        // since the network uses time-based weights (no physical distance matrix).
+        double total_vmt = 0, total_rebalance_vmt = 0;
+        for (auto &v : vehicles)
+        {
+            total_vmt += v.get_distance_traveled();
+            total_rebalance_vmt += v.get_rebalance_distance();
+        }
+        double occupied_vmt = total_vmt - total_rebalance_vmt;
+        double vmt_per_served = (final_count > 0) ? total_vmt / final_count : 0.0;
+
+        results_file << "\tTotal VMT\t" << total_vmt << "\tsec" << endl;
+        results_file << "\tRebalance VMT\t" << total_rebalance_vmt << "\tsec" << endl;
+        results_file << "\tOccupied VMT\t" << occupied_vmt << "\tsec" << endl;
+        results_file << "\tVMT per Served\t" << vmt_per_served << "\tsec" << endl;
+
+        // Approximate VMT in km (for comparison with published benchmarks).
+        // Assumes average Manhattan road speed of 8.3 m/s (30 km/h).
+        // Label: "km_approx" to be honest about the conversion.
+        double AVG_SPEED_MS = 8.3;  // Manhattan average, Alonso-Mora (2017)
+        double total_vmt_km = total_vmt * AVG_SPEED_MS / 1000.0;
+        double occupied_vmt_km = occupied_vmt * AVG_SPEED_MS / 1000.0;
+        double vmt_per_served_km = vmt_per_served * AVG_SPEED_MS / 1000.0;
+        results_file << "\tTotal VMT km_approx\t" << total_vmt_km << "\tkm" << endl;
+        results_file << "\tOccupied VMT km_approx\t" << occupied_vmt_km << "\tkm" << endl;
+        results_file << "\tVMT per Served km_approx\t" << vmt_per_served_km << "\tkm" << endl;
     }
 
 }

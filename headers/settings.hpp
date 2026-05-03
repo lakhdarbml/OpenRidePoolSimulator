@@ -15,6 +15,16 @@ enum Algorithm {ILP_FULL};
 enum Ctsp {FULL, FIX_ONBOARD, FIX_PREFIX, MEGA_TSP};
 enum CtspObjective {CTSP_VMT, CTSP_TOTALDROPOFFTIME, CTSP_TOTALWAITING};
 enum AssignmentObjective {AO_SERVICERATE, AO_RMT};
+enum PipelineMode {
+    CENTRALIZED,          // B1: Original Alonso-Mora (global ILP)
+    SEMI_CENTRALIZED,     // Proposed: Louvain + per-cluster ILP + Phase 3
+    SEMI_CENTRALIZED_CTA, // Proposed+CTA: Louvain + CTA enumeration + Phase 3
+    GEO_GRID,             // B2: Geographic grid decomposition + ILP
+    GREEDY,               // B3: Greedy nearest-vehicle (no pooling)
+    ABLATION_NO_ADAPTIVE, // A1: Semi-centralized but fixed epoch (no adaptive Δt)
+    ABLATION_NO_PHASE3,   // A2: Semi-centralized but skip Phase 3
+    ABLATION_KMEANS       // A3: K-means decomposition instead of Louvain
+};
 
 #include<string>
 extern Algorithm ALGORITHM;
@@ -39,6 +49,17 @@ extern int RTV_TIMELIMIT;
 extern std::string TIMEFILE;
 extern std::string VEHICLE_DATA_FILE;
 extern int VEHICLE_LIMIT;
+extern PipelineMode PIPELINE_MODE;
+
+// Phase 1 configuration parameters
+extern double SF_THRESHOLD;
+extern int CLUSTER_MAX;
+extern int CLUSTER_TARGET;
+extern double EPOCH_MIN;
+extern double EPOCH_MAX;
+extern double EMA_ALPHA;
+extern double TEMPORAL_WINDOW;
+extern bool USE_CLUSTER_REBALANCE;
 
 void initialize(int argc, char** argv);
 

@@ -22,9 +22,9 @@
  * THE SOFTWARE.
  */
 
-#include "../headers/formatting.hpp"
-#include "../headers/routeplanner.hpp"
-#include "../headers/settings.hpp"
+#include "formatting.hpp"
+#include "routeplanner.hpp"
+#include "settings.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -241,14 +241,25 @@ pair<int,vector<NodeStop>> new_travel(Vehicle const & v, vector<Request*> const 
     }
     if (CTSP == FIX_ONBOARD && rs.size() + v.passengers.size() > 4 && v.passengers.size())
     {
-        for (auto i = 0; i < v.passengers.size() - 1; i++)
-            meta_nodes[meta_nodes.size() - 2 - i].unlocks = 
-                    vector<MetaNodeStop*> {&meta_nodes[meta_nodes.size() - 1 - i]};
-        initially_available.insert(&meta_nodes[meta_nodes.size() - v.passengers.size()]);
+        for (int i = 0; i < (int)v.passengers.size() - 1; i++) {
+            int idx1 = meta_nodes.size() - 2 - i;
+            int idx2 = meta_nodes.size() - 1 - i;
+            if (idx1 >= 0 && idx2 >= 0 && idx1 < (int)meta_nodes.size() && idx2 < (int)meta_nodes.size()) {
+                meta_nodes[idx1].unlocks = vector<MetaNodeStop*> {&meta_nodes[idx2]};
+            }
+        }
+        int idx = meta_nodes.size() - v.passengers.size();
+        if (idx >= 0 && idx < (int)meta_nodes.size()) {
+            initially_available.insert(&meta_nodes[idx]);
+        }
     }
     else
-        for (auto i = 0; i < v.passengers.size(); i++)
-            initially_available.insert(&meta_nodes[meta_nodes.size() - 1 - i]);
+        for (int i = 0; i < (int)v.passengers.size(); i++) {
+            int idx = meta_nodes.size() - 1 - i;
+            if (idx >= 0 && idx < (int)meta_nodes.size()) {
+                initially_available.insert(&meta_nodes[idx]);
+            }
+        }
     
     // Consider recomputing the initially available set to save time, if threshold is exceeded.
     if (CTSP == FIX_PREFIX && meta_nodes.size() > LP_LIMITVALUE)
@@ -500,14 +511,25 @@ pair<int,vector<NodeStop>> new_time_travel(Vehicle const & v, vector<Request*> c
     }
     if (CTSP == FIX_ONBOARD && rs.size() + v.passengers.size() > 4 && v.passengers.size())
     {
-        for (auto i = 0; i < v.passengers.size() - 1; i++)
-            meta_nodes[meta_nodes.size() - 2 - i].unlocks = 
-                    vector<MetaNodeStop*> {&meta_nodes[meta_nodes.size() - 1 - i]};
-        initially_available.insert(&meta_nodes[meta_nodes.size() - v.passengers.size()]);
+        for (int i = 0; i < (int)v.passengers.size() - 1; i++) {
+            int idx1 = meta_nodes.size() - 2 - i;
+            int idx2 = meta_nodes.size() - 1 - i;
+            if (idx1 >= 0 && idx2 >= 0 && idx1 < (int)meta_nodes.size() && idx2 < (int)meta_nodes.size()) {
+                meta_nodes[idx1].unlocks = vector<MetaNodeStop*> {&meta_nodes[idx2]};
+            }
+        }
+        int idx = meta_nodes.size() - v.passengers.size();
+        if (idx >= 0 && idx < (int)meta_nodes.size()) {
+            initially_available.insert(&meta_nodes[idx]);
+        }
     }
     else
-        for (auto i = 0; i < v.passengers.size(); i++)
-            initially_available.insert(&meta_nodes[meta_nodes.size() - 1 - i]);
+        for (int i = 0; i < (int)v.passengers.size(); i++) {
+            int idx = meta_nodes.size() - 1 - i;
+            if (idx >= 0 && idx < (int)meta_nodes.size()) {
+                initially_available.insert(&meta_nodes[idx]);
+            }
+        }
     
     // Consider recomputing the initially available set to save time, if threshold is exceeded.
     if (CTSP == FIX_PREFIX && meta_nodes.size() > LP_LIMITVALUE)

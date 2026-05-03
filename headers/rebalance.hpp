@@ -41,6 +41,26 @@ std::map<Vehicle*, Trip> make_rebalance(
         std::vector<Request*> & active_requests,
         std::map<Vehicle*,Request> & dummy_request_store,
         Network const & network);
+
+/*
+ * Cluster-aware rebalancing.
+ *
+ * Instead of dispatching idle vehicles globally, this rebalances
+ * within cluster boundaries:
+ *   1. Each idle vehicle is matched to unserved requests in its cluster
+ *   2. Cross-cluster rebalancing only for the global surplus/deficit
+ *   3. Vehicles are biased toward cluster centroids to anticipate demand
+ *
+ * This preserves the decomposition structure and reduces next-epoch
+ * vehicle-to-cluster reassignment disruptions.
+ */
+std::map<Vehicle*, Trip> make_cluster_rebalance(
+        std::map<Vehicle*,Trip> const & assigned_trips,
+        std::vector<Vehicle*> & active_vehicles,
+        std::vector<Request*> & active_requests,
+        std::map<Vehicle*,Request> & dummy_request_store,
+        Network const & network,
+        std::vector<struct Cluster> const & clusters);
 }
  
 #endif /* REBALANCE_HPP */

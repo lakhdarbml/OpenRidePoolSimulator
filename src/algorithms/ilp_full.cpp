@@ -182,21 +182,31 @@ void make_rtvgraph(void* rtv_data)
                     for (auto r : left)
                         if (!right.count(r))
                             for (auto rr : right)
-                                if (!(*rr_edges)[r].count(rr) && !(*rr_edges)[rr].count(r))
+                            {
+                                bool connected = false;
+                                if (rr_edges->count(r) && rr_edges->at(r).count(rr)) connected = true;
+                                if (rr_edges->count(rr) && rr_edges->at(rr).count(r)) connected = true;
+                                if (!connected)
                                 {
                                     rr_connected = false;
                                     break;
                                 }
+                            }
                     if (!rr_connected)
                         continue;
                     for (auto r : right)
                         if (!left.count(r))
                             for (auto rr : left)
-                                if (!(*rr_edges)[r].count(rr) && !(*rr_edges)[rr].count(r))
+                            {
+                                bool connected = false;
+                                if (rr_edges->count(r) && rr_edges->at(r).count(rr)) connected = true;
+                                if (rr_edges->count(rr) && rr_edges->at(rr).count(r)) connected = true;
+                                if (!connected)
                                 {
                                     rr_connected = false;
                                     break;
                                 }
+                            }
                     if (!rr_connected)
                         continue;
                     
