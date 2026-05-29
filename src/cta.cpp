@@ -322,7 +322,7 @@ std::map<Vehicle*, Trip> cta_assignment(
     Cluster const& cluster,
     Network const& network,
     int time,
-    int max_waiting, int max_detour, int vehicle_capacity)
+    int max_waiting, int max_detour, int vehicle_capacity, double time_limit)
 {
     cout << "[CTA] Starting CTA assignment for cluster " << cluster.id
          << " (" << cluster.requests.size() << " reqs, "
@@ -342,7 +342,7 @@ std::map<Vehicle*, Trip> cta_assignment(
     cout << total_edges << " edges" << endl;
 
     // Step 2: Run CTA to enumerate feasible trips
-    auto cta_trips = enumerate_trips(cluster.requests, nodes, adj, vehicle_capacity, 3.0);
+    auto cta_trips = enumerate_trips(cluster.requests, nodes, adj, vehicle_capacity, time_limit);
     cout << "[CTA] Enumerated " << cta_trips.size() << " feasible trips" << endl;
 
     if (cta_trips.empty())

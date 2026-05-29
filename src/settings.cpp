@@ -68,6 +68,7 @@ double EPOCH_MAX = 120.0;
 double EMA_ALPHA = 0.5;
 double TEMPORAL_WINDOW = 600.0;
 bool USE_CLUSTER_REBALANCE = true;  // Default: use cluster-aware rebalancing for semi-centralized modes
+int LOUVAIN_SEED = 42;  // Default seed for Louvain randomized node ordering
 
 map<string,Algorithm> algorithm_index {
     {"ILP_FULL", ILP_FULL}};
@@ -174,8 +175,8 @@ void initialize(int argc, char** argv)
                 PIPELINE_MODE = CENTRALIZED;
             else if (value == "SEMI_CENTRALIZED")
                 PIPELINE_MODE = SEMI_CENTRALIZED;
-            else if (value == "SEMI_CENTRALIZED_CTA")
-                PIPELINE_MODE = SEMI_CENTRALIZED_CTA;
+            else if (value == "BASELINE_CTA")
+                PIPELINE_MODE = BASELINE_CTA;
             else if (value == "GEO_GRID")
                 PIPELINE_MODE = GEO_GRID;
             else if (value == "GREEDY")
@@ -210,6 +211,8 @@ void initialize(int argc, char** argv)
                       [](unsigned char c) { return tolower(c); });
             USE_CLUSTER_REBALANCE = (s == "true" || s == "1");
         }
+        else if (key == "LOUVAIN_SEED")
+            LOUVAIN_SEED = stoi(value);
         else
             throw runtime_error("Argument not recognized: " + key);
     }

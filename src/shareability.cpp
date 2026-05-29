@@ -259,7 +259,7 @@ std::vector<int> louvain_partition(
     // Random ordering for node visits
     vector<int> order(num_nodes);
     iota(order.begin(), order.end(), 0);
-    mt19937 rng(42);
+    mt19937 rng(LOUVAIN_SEED);
 
     while (improved && iter < max_iterations)
     {

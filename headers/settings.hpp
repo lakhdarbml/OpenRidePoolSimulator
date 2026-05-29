@@ -18,7 +18,7 @@ enum AssignmentObjective {AO_SERVICERATE, AO_RMT};
 enum PipelineMode {
     CENTRALIZED,          // B1: Original Alonso-Mora (global ILP)
     SEMI_CENTRALIZED,     // Proposed: Louvain + per-cluster ILP + Phase 3
-    SEMI_CENTRALIZED_CTA, // Proposed+CTA: Louvain + CTA enumeration + Phase 3
+    BASELINE_CTA,         // B4: Wang & Du (2022) CTA enumeration + Phase 3
     GEO_GRID,             // B2: Geographic grid decomposition + ILP
     GREEDY,               // B3: Greedy nearest-vehicle (no pooling)
     ABLATION_NO_ADAPTIVE, // A1: Semi-centralized but fixed epoch (no adaptive Δt)
@@ -60,6 +60,7 @@ extern double EPOCH_MAX;
 extern double EMA_ALPHA;
 extern double TEMPORAL_WINDOW;
 extern bool USE_CLUSTER_REBALANCE;
+extern int LOUVAIN_SEED;
 
 void initialize(int argc, char** argv);
 

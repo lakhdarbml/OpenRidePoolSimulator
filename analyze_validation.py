@@ -64,13 +64,13 @@ MODE_LABELS = {
     "ABLATION_NO_ADAPTIVE":  "A1: No Adaptive Epochs",
     "ABLATION_NO_PHASE3":    "A2: No Phase 3",
     "ABLATION_KMEANS":       "A3: K-Means",
-    "SEMI_CENTRALIZED_CTA":  "CTA",
+    "BASELINE_CTA":  "CTA",
 }
 
 MODE_COLORS = {
     "CENTRALIZED":          "#1565C0",
     "SEMI_CENTRALIZED":     "#2E7D32",
-    "SEMI_CENTRALIZED_CTA": "#66BB6A",
+    "BASELINE_CTA": "#66BB6A",
     "GEO_GRID":             "#E65100",
     "GREEDY":               "#B71C1C",
     "ABLATION_NO_ADAPTIVE": "#6A1B9A",
@@ -82,7 +82,7 @@ MODE_COLORS = {
 T1_ORDER = [
     "GEO_GRID", "ABLATION_KMEANS", "ABLATION_NO_ADAPTIVE",
     "SEMI_CENTRALIZED", "ABLATION_NO_PHASE3",
-    "CENTRALIZED", "SEMI_CENTRALIZED_CTA", "GREEDY",
+    "CENTRALIZED", "BASELINE_CTA", "GREEDY",
 ]
 
 matplotlib.rcParams.update({
@@ -170,8 +170,8 @@ def analyze_tier1(df: pd.DataFrame, latex: bool = False) -> None:
     header("TIER 1: FULL MODE COMPARISON")
 
     for period, tier_name, time_label in [
-        ("AM", "T1_AM", "Morning Peak 07:00–08:00"),
-        ("PM", "T1_PM", "Evening Peak 17:00–18:00"),
+        ("AM", "T1_AM", "Morning Peak 07:00–09:00"),
+        ("PM", "T1_PM", "Evening Peak 18:00–20:00"),
     ]:
         t1 = df[df["tier"] == tier_name].copy()
         if t1.empty:
@@ -231,7 +231,7 @@ def _narrative_tier1(t1, period, sc_sr, b1_sr, v_used):
     b3_row  = t1[t1["mode"] == "GREEDY"]
     a2_row  = t1[t1["mode"] == "ABLATION_NO_PHASE3"]
     a3_row  = t1[t1["mode"] == "ABLATION_KMEANS"]
-    cta_row = t1[t1["mode"] == "SEMI_CENTRALIZED_CTA"]
+    cta_row = t1[t1["mode"] == "BASELINE_CTA"]
 
     geo_sr = geo_row["service_rate"].values[0] if not geo_row.empty else None
     b3_sr  = b3_row["service_rate"].values[0]  if not b3_row.empty  else None
@@ -570,7 +570,8 @@ def _latex_tier1(t1, time_label, v_used):
             if pd.isna(v): return "---"
             s = f"{v:.1f}"
             return f"\\textbf{{{s}}}" if bold else s
-        print(f"{'\\textbf{'+lbl+'}' if bold else lbl} & "
+        lbl_str = f"\\textbf{{{lbl}}}" if bold else lbl
+        print(f"{lbl_str} & "
               f"{f('service_rate')} & {f('avg_waiting')} & {f('avg_delay')} & "
               f"{f('shared_rate')} & {f('vmt_per_served')} \\\\")
     print("\\bottomrule")
@@ -1028,8 +1029,8 @@ def analyze_scalability(df: pd.DataFrame, latex: bool = False) -> None:
     header("TIER 3: SCALABILITY ANALYSIS")
 
     for period, tier_name, label in [
-        ("AM", "T3_AM", "Morning Peak (07:00–08:00)"),
-        ("PM", "T3_PM", "Evening Peak (17:00–18:00)"),
+        ("AM", "T3_AM", "Morning Peak (07:00–09:00)"),
+        ("PM", "T3_PM", "Evening Peak (18:00–20:00)"),
     ]:
         t3 = df[df["tier"] == tier_name].copy()
         if t3.empty:
@@ -1678,7 +1679,7 @@ def latex_summary_table(df):
 
     modes_order = ["SEMI_CENTRALIZED", "GEO_GRID", "ABLATION_KMEANS",
                    "ABLATION_NO_PHASE3", "ABLATION_NO_ADAPTIVE",
-                   "CENTRALIZED", "SEMI_CENTRALIZED_CTA", "GREEDY"]
+                   "CENTRALIZED", "BASELINE_CTA", "GREEDY"]
 
     t1_am = df[df["tier"] == "T1_AM"]
     t1_pm = df[df["tier"] == "T1_PM"]
@@ -1696,7 +1697,7 @@ def latex_summary_table(df):
     lines = [
         "\\begin{table}[htbp]",
         "  \\centering",
-        "  \\caption{Mode comparison, V=500. AM=07:00--08:00, PM=17:00--18:00.}",
+        "  \\caption{Mode comparison, V=500. AM=07:00--09:00, PM=18:00--20:00.}",
         "  \\label{tab:tier1}",
         "  \\begin{tabular}{lrrrrrrr}",
         "  \\toprule",

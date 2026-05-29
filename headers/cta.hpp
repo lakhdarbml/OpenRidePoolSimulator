@@ -108,7 +108,7 @@ std::map<Vehicle*, Trip> cta_assignment(
     Cluster const& cluster,
     Network const& network,
     int time,
-    int max_waiting, int max_detour, int vehicle_capacity);
+    int max_waiting, int max_detour, int vehicle_capacity, double time_limit = 600.0);
 
 } // namespace cta
 

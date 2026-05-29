@@ -233,7 +233,7 @@ int main(int argc, char *argv[])
                 case ABLATION_KMEANS:      mode_name = "KMEANS (A3)"; break;
                 case ABLATION_NO_ADAPTIVE: mode_name = "NO_ADAPTIVE (A1)"; break;
                 case ABLATION_NO_PHASE3:   mode_name = "NO_PHASE3 (A2)"; break;
-                case SEMI_CENTRALIZED_CTA: mode_name = "SEMI_CENTRALIZED+CTA"; break;
+                case BASELINE_CTA:         mode_name = "BASELINE_CTA (Wang & Du)"; break;
                 default:                   mode_name = "SEMI_CENTRALIZED"; break;
             }
             info("Starting 3-Phase pipeline [" + mode_name + "]", Yellow);
@@ -261,7 +261,7 @@ int main(int argc, char *argv[])
             else if (PIPELINE_MODE == ABLATION_KMEANS)
                 clusters = baselines::kmeans_clustering(
                     active_requests, active_vehicles, network, p1config);
-            else  // SEMI_CENTRALIZED, SEMI_CENTRALIZED_CTA, ABLATION_NO_ADAPTIVE, ABLATION_NO_PHASE3
+            else  // SEMI_CENTRALIZED, BASELINE_CTA, ABLATION_NO_ADAPTIVE, ABLATION_NO_PHASE3
                 clusters = shareability::decompose(
                     active_requests, active_vehicles, network, p1config, MAX_DETOUR);
 
@@ -272,14 +272,14 @@ int main(int argc, char *argv[])
                  + to_string(clusters.size()) + " clusters", Green);
 
             // ─── Phase 2: Per-cluster matching ─────────────────────────
-            string phase2_method = (PIPELINE_MODE == SEMI_CENTRALIZED_CTA) ? "CTA" : "ILP";
+            string phase2_method = (PIPELINE_MODE == BASELINE_CTA) ? "CTA" : "ILP";
             info("Phase 2: Per-cluster matching [" + phase2_method + "]", Yellow);
             auto phase2_start = std::chrono::high_resolution_clock::now();
 
             map<Vehicle*, Trip> cluster_assignments;
             double max_cluster_time = 0;  // For theoretical parallel time
 
-            if (PIPELINE_MODE == SEMI_CENTRALIZED_CTA)
+            if (PIPELINE_MODE == BASELINE_CTA)
             {
                 // CTA-based Phase 2: use Carpooling Tree Algorithm
                 for (size_t ci = 0; ci < clusters.size(); ci++)
@@ -291,7 +291,7 @@ int main(int argc, char *argv[])
                     auto c_start = std::chrono::high_resolution_clock::now();
 
                     auto local_assignments = cta::cta_assignment(
-                        cluster, network, time, MAX_WAITING, MAX_DETOUR, 4);
+                        cluster, network, time, MAX_WAITING, MAX_DETOUR, 4, 600.0);
 
                     auto c_end = std::chrono::high_resolution_clock::now();
                     double c_time = 0.000001 * duration_cast<microseconds>(c_end - c_start).count();

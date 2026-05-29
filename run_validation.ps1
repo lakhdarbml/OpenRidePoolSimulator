@@ -256,7 +256,7 @@ Write-Host "--- TIER 1: Full Mode Comparison [8 modes, V=$V] ---" -ForegroundCol
 $T1_MODES = @(
     "CENTRALIZED",
     "SEMI_CENTRALIZED",
-    "SEMI_CENTRALIZED_CTA",
+    "BASELINE_CTA",
     "GEO_GRID",
     "GREEDY",
     "ABLATION_NO_ADAPTIVE",
@@ -289,7 +289,7 @@ Write-Host ""
 Write-Host "--- TIER 2 / S1: SF_THRESHOLD Sweep ---" -ForegroundColor White
 
 foreach ($sf in @(100, 200, 300, 400, 500)) {
-    foreach ($mode in @("SEMI_CENTRALIZED", "SEMI_CENTRALIZED_CTA")) {
+    foreach ($mode in @("SEMI_CENTRALIZED", "BASELINE_CTA")) {
         $result = Run-Validation -Tier "T2_S1" -Mode $mode -Vehicles $V `
             -InitTime $T0 -FinalTime $T1 `
             -SweepParam "SF_THRESHOLD" -SweepValue "$sf" `
@@ -303,7 +303,7 @@ Write-Host ""
 Write-Host "--- TIER 2 / S2: CLUSTER_MAX Sweep ---" -ForegroundColor White
 
 foreach ($cm in @(10, 15, 20, 25, 30)) {
-    foreach ($mode in @("SEMI_CENTRALIZED", "SEMI_CENTRALIZED_CTA")) {
+    foreach ($mode in @("SEMI_CENTRALIZED", "BASELINE_CTA")) {
         $result = Run-Validation -Tier "T2_S2" -Mode $mode -Vehicles $V `
             -InitTime $T0 -FinalTime $T1 `
             -SweepParam "CLUSTER_MAX" -SweepValue "$cm" `
